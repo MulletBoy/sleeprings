@@ -1,6 +1,6 @@
 {
   "name": "sleep-rings-card",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Sleep score card for Home Assistant",
   "license": "MIT",
   "private": true,

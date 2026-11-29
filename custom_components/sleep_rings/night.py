@@ -38,6 +38,7 @@ AWAKE_STAGES = frozenset({STAGE_AWAKE, STAGE_OUT_OF_BED})
 MAX_STAGE_SAMPLES = 1000
 MAX_NIGHT = timedelta(hours=36)
 MIN_YEAR, MAX_YEAR = 2000, 2200
+MAX_SOURCE_LENGTH = 200
 
 STAGE_PRIORITY = (
     STAGE_DEEP,
@@ -79,6 +80,12 @@ class Night:
     asleep_minutes: float
     awake_minutes: float | None = None
     stages: tuple[Stage, ...] = field(default_factory=tuple)
+    # The app that wrote the session, when the source says so. Sessions of one
+    # app that overlap are versions of one night (see ``main_night``).
+    source: str | None = None
+    # Deep and REM minutes as the source counted them, when it did. Kept apart
+    # from ``stages`` because a source may let old stage timelines go.
+    detail_minutes: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,18 +168,66 @@ def sanitize_night(night: Night) -> Night | None:
             for s in night.stages[:MAX_STAGE_SAMPLES]
             if s.end > night.start and s.start < night.end
         )
+        source = night.source
+        if not isinstance(source, str) or not 0 < len(source) <= MAX_SOURCE_LENGTH:
+            source = None
+        detail = night.detail_minutes
+        if detail is not None:
+            detail = float(detail)
+            if not isfinite(detail) or not 0 <= detail <= MAX_NIGHT.total_seconds() / 60:
+                detail = None
     except TypeError, ValueError, OverflowError:
         return None
-    return Night(night.wake_date, night.start, night.end, asleep, awake, stages)
+    return Night(night.wake_date, night.start, night.end, asleep, awake, stages, source, detail)
+
+
+def _detail_minutes(night: Night) -> float:
+    """Deep and REM minutes: how detailed a version of a night is."""
+    if night.detail_minutes is not None:
+        return night.detail_minutes
+    return sum(s.minutes for s in night.stages if s.stage in (STAGE_DEEP, STAGE_REM))
+
+
+def night_versions(sessions: Iterable[Night]) -> list[list[Night]]:
+    """Group sessions into nights: overlapping sessions of one app are one night.
+
+    Some apps write the same night more than once. Samsung Health can write a
+    part of it, the night with its stages, and a rougher estimate with more
+    time asleep but hardly any deep sleep or REM. Nobody sleeps twice at once,
+    so sessions from one app that overlap are versions of one night. A session
+    without a known app is a night of its own, and so is another app's copy.
+    """
+    groups: list[list[Night]] = []
+    for session in sorted(sessions, key=lambda n: (n.start, n.end)):
+        overlapping = [
+            group
+            for group in groups
+            if session.source is not None
+            and group[0].source == session.source
+            and any(session.start < other.end and other.start < session.end for other in group)
+        ]
+        merged = [session]
+        for group in overlapping:
+            groups.remove(group)
+            merged.extend(group)
+        groups.append(merged)
+    return groups
 
 
 def main_night(sessions: Iterable[Night]) -> Night | None:
     """Pick the main night among sessions of one wake date (naps lose).
 
-    The session with the most time asleep wins; ties go to the longer one.
+    Of each night the version with the most deep sleep and REM speaks for it
+    (then the most time asleep, then the longer one), the rule Life Dashboard
+    uses for its own sleep sensors. Of those nights the one with the most
+    time asleep wins; ties go to the longer one.
     """
+    nights = [
+        max(group, key=lambda n: (_detail_minutes(n), n.asleep_minutes, n.end - n.start))
+        for group in night_versions(sessions)
+    ]
     return max(
-        sessions,
+        nights,
         key=lambda n: (n.asleep_minutes, n.end - n.start),
         default=None,
     )

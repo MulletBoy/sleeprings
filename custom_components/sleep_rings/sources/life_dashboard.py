@@ -102,6 +102,13 @@ class LifeDashboardSource:
         if start is None or end is None or asleep is None or end <= start:
             return None
 
+        # Which app wrote the session, and the deep and REM minutes it counted:
+        # what tells the versions of one night apart (Life Dashboard 1.5.2).
+        source = attributes.get("source")
+        deep = _number(attributes.get("deep_minutes"))
+        rem = _number(attributes.get("rem_minutes"))
+        detail = None if deep is None and rem is None else (deep or 0.0) + (rem or 0.0)
+
         samples: list[Stage] = []
         raw_stages = attributes.get("stages")
         for item in raw_stages[:MAX_STAGE_SAMPLES] if isinstance(raw_stages, list) else []:
@@ -120,6 +127,8 @@ class LifeDashboardSource:
             asleep_minutes=asleep,
             awake_minutes=_number(attributes.get("awake_minutes")),
             stages=flatten_stages(samples),
+            source=source if isinstance(source, str) and source else None,
+            detail_minutes=detail,
         )
 
     async def async_past_nights(self, hass: HomeAssistant, entity_id: str) -> list[Night]:

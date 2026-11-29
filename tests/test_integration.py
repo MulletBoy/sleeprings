@@ -387,8 +387,35 @@ async def test_past_nights_come_from_life_dashboards_action(hass: HomeAssistant)
     assert nights[0].awake_minutes == 12.0
     assert [s.stage for s in nights[1].stages] == ["core", "deep", "awake", "rem"]
 
-    # An answer that is not what was agreed, or an error: no past nights.
+    # One app wrote a night three times: the version with the most deep sleep
+    # and REM speaks for it, not the rough one with the most time asleep.
     good = answer["nights"]
+    version = {"night": "2030-03-05", "start": "2030-03-04T22:00:00+00:00", "source": "app.one"}
+    answer["nights"] = [
+        version | {"end": "2030-03-05T00:00:00+00:00", "asleep_minutes": 110.0, "stages": []},
+        version
+        | {
+            "end": "2030-03-05T06:00:00+00:00",
+            "asleep_minutes": 430.0,
+            "deep_minutes": 70.0,
+            "rem_minutes": 95.0,
+            "stages": [],
+        },
+        version
+        | {
+            "end": "2030-03-05T06:30:00+00:00",
+            "asleep_minutes": 500.0,
+            "deep_minutes": 4.0,
+            "stages": [],
+        },
+    ]
+    nights = await source.async_past_nights(hass, SOURCE_ENTITY)
+    assert [(n.asleep_minutes, n.source, n.detail_minutes) for n in nights] == [
+        (430.0, "app.one", 165.0)
+    ]
+    answer["nights"] = good
+
+    # An answer that is not what was agreed, or an error: no past nights.
     answer["nights"] = "nonsense"
     assert await source.async_past_nights(hass, SOURCE_ENTITY) == []
     answer["nights"] = good

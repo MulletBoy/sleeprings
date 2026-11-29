@@ -15,6 +15,7 @@ from custom_components.sleep_rings.night import (
     main_night,
     main_nights,
     measure,
+    night_versions,
     sanitize_night,
     score_measurements,
     sleep_window,
@@ -43,6 +44,52 @@ def test_main_night_beats_nap():
     nap = _night(asleep=45, hours=1)
     assert main_night([nap, night]) is night
     assert main_night([]) is None
+
+
+def test_versions_of_one_night_from_one_app_count_once():
+    # One app wrote the night three times from the same start: a part, the
+    # night with its stages, and a rough estimate with more time asleep.
+    part = replace(_night(asleep=120, hours=2), source="app.one", detail_minutes=40)
+    staged = replace(_night(asleep=410, hours=7.5), source="app.one", detail_minutes=170)
+    rough = replace(_night(asleep=450, hours=8), source="app.one", detail_minutes=5)
+    assert main_night([rough, part, staged]) is staged
+    assert main_night([staged, rough, part]) is staged
+    # Without the counted minutes the stage timeline says how detailed it is.
+    timeline = replace(
+        _night(_stages(("core", 200), ("deep", 60), ("rem", 90)), asleep=350),
+        source="app.one",
+    )
+    flat = replace(_night(asleep=440, hours=8), source="app.one")
+    assert main_night([flat, timeline]) is timeline
+
+
+def test_other_apps_and_unknown_apps_are_nights_of_their_own():
+    staged = replace(_night(asleep=410, hours=7.5), source="app.one", detail_minutes=170)
+    other = replace(_night(asleep=450, hours=8), source="app.two", detail_minutes=5)
+    unknown = _night(asleep=460, hours=8)
+    # Another app's copy still competes on time asleep, as before.
+    assert main_night([staged, other]) is other
+    assert main_night([staged, unknown]) is unknown
+    # A later nap by the same app does not overlap, so it is not a version.
+    nap = replace(
+        staged,
+        start=staged.end + timedelta(hours=5),
+        end=staged.end + timedelta(hours=6),
+        asleep_minutes=50,
+        detail_minutes=0,
+    )
+    assert main_night([nap, staged]) is staged
+    assert len(night_versions([nap, staged, other])) == 3
+
+
+def test_source_and_detail_are_checked():
+    good = replace(_night(asleep=400), source="app.one", detail_minutes=120)
+    kept = sanitize_night(good)
+    assert (kept.source, kept.detail_minutes) == ("app.one", 120)
+    assert sanitize_night(replace(good, source="x" * 500)).source is None
+    assert sanitize_night(replace(good, source=7)).source is None
+    assert sanitize_night(replace(good, detail_minutes=float("nan"))).detail_minutes is None
+    assert sanitize_night(replace(good, detail_minutes=-1)).detail_minutes is None
 
 
 def test_main_nights_one_per_wake_date_sorted():

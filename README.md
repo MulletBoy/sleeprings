@@ -104,6 +104,7 @@ and restart.
 
 | Version | In short |
 |---|---|
+| **1.3.1** | A night that one app wrote in several versions is read correctly when the history is filled. Samsung Health can write the same night up to three times, and the rough version with the most time asleep but hardly any deep sleep or REM used to be taken. Now the version with the most deep sleep and REM speaks for the night, the rule Life Dashboard 1.5.2 uses itself. Only the first fill of the history is affected: nights already stored stay as they are, so remove and add SleepRings again if your past nights came in wrong. Nothing changes for an Apple Watch. |
 | **1.3.0** | **Life Dashboard 1.4.0 or newer is now required** for filling the history with past nights. SleepRings reads them only through Life Dashboard's action `life_dashboard.get_sleep_nights`; the old way, which read Life Dashboard's internals, is removed. Nothing changes if your Life Dashboard is 1.4.0 or newer, or if SleepRings is already set up: your stored nights stay. |
 | **1.2.0** | Past nights are now read through Life Dashboard's own action, `life_dashboard.get_sleep_nights`, added to Life Dashboard 1.4.0 for this purpose, where SleepRings used to read its internals. Nothing changes in what you see, and older Life Dashboard versions keep working the old way for now. Update Life Dashboard to 1.4.0 or newer when you can. |
 | **1.1.1** | A night with no recording (watch not worn) now shows as an empty day when you step through nights, where 1.1.0 skipped over it. |
